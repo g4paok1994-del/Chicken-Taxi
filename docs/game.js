@@ -9,17 +9,20 @@
     coins: $("coins"), score: $("score"), missionTitle: $("missionTitle"),
     missionSubtitle: $("missionSubtitle"), missionTimer: $("missionTimer"),
     direction: $("direction"), distance: $("distance"), toast: $("toast"),
-    speedLabel: $("speedLabel"), upgrade: $("upgrade"),
+    speedLabel: $("speedLabel"), levelProgress: $("levelProgress"),
+    levelFill: $("levelFill"), levelFlash: $("levelFlash"),
     lives: $("lives"), overScreen: $("gameOverScreen"),
     endScore: $("endScore"), endBest: $("endBest")
   };
 
   const ROAD_SPACING = 190;
   const ROAD_WIDTH = 108; // Wide enough for two lanes and passing traffic.
-  const TRAFFIC_COUNT = 18;
+  const TRAFFIC_COUNT = 14;
+  const DELIVERIES_PER_LEVEL = 3;
   const SAVE_KEY = "chickenTaxiAndroidPrototype_v1";
   let w = 375, h = 750, pixelRatio = 1, lastFrame = 0, hudClock = 0, toastTime = 0;
   let soundContext = null;
+  let levelFlashTimer = 0;
   let saved = { coins: 0, upgrade: 0, best: 0 };
 
   try {
@@ -37,7 +40,7 @@
     mode: "menu", phase: "pickup", goal: { x: ROAD_SPACING, y: 0 },
     jobs: 0, score: 0, time: 0, totalTime: 0, mission: "PICK UP THE CHICKEN",
     coins: saved.coins, upgrade: saved.upgrade, best: saved.best,
-    lives: 3, invincible: 0, hits: 0
+    lives: 3, invincible: 0, hits: 0, level: 1
   };
   const destinations = ["VIP CHICKEN", "EGG EXPRESS", "SEED RUN", "THE GOLDEN HEN", "FEATHER FAST"];
   const traffic = [];
@@ -66,7 +69,7 @@
   function saveProgress() {
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify({
-        coins: game.coins, upgrade: game.upgrade, best: game.best
+        coins: game.coins, upgrade: saved.upgrade, best: game.best
       }));
     } catch (err) { /* best-effort persistence */ }
   }
@@ -136,7 +139,7 @@
     game.phase = "delivery";
     game.goal = randomGoal(2, 3.8);
     game.mission = destinations[Math.floor(rand(0, destinations.length))];
-    game.totalTime = Math.max(22, Math.ceil(dist(car, game.goal) / 80 + 18 - Math.min(game.jobs, 12) * .25));
+    game.totalTime = Math.max(22, Math.ceil(dist(car, game.goal) / 80 + 18 - Math.min(game.jobs, 12) * .25 - Math.min(7, (game.level - 1) * 1.25)));
     game.time = game.totalTime;
     showToast("🐔 CHICKEN ON BOARD!");
     beep(730);
@@ -153,10 +156,25 @@
     game.coins += reward;
     if (game.score > game.best) game.best = game.score;
     saveProgress();
-    showToast("DELIVERED! +" + reward + " 🪙", 2.7);
-    beep(1080);
+    const levelUp = game.jobs % DELIVERIES_PER_LEVEL === 0;
+    if (levelUp) advanceLevel();
+    else showToast("DELIVERED! +" + reward + " 🪙", 2.7);
+    beep(levelUp ? 1240 : 1080);
     if (navigator.vibrate) navigator.vibrate([40, 45, 80]);
     nextPickup();
+  }
+
+  function advanceLevel() {
+    // Seamless progression: no tap, menu, or manual purchase required.
+    game.level++;
+    game.upgrade = Math.min(10, saved.upgrade + game.level - 1);
+    spawnTraffic(); // More vehicles + higher vehicle speeds at each level.
+    levelFlashTimer = 2.5;
+    refs.levelFlash.textContent = "LEVEL " + game.level + "!";
+    refs.levelFlash.classList.remove("hidden");
+    refs.toast.textContent = "";
+    toastTime = 0;
+    updateHud();
   }
 
   function failed() {
@@ -172,10 +190,10 @@
     refs.missionSubtitle.textContent =
       game.phase === "pickup" ? "Reach the yellow chicken 🐔" : "Deliver your passenger to green!";
     refs.missionTimer.textContent = game.phase === "delivery" ? Math.ceil(game.time) + "s" : "";
-    refs.speedLabel.textContent = "TAXI LVL " + (game.upgrade + 1);
-    refs.upgrade.textContent = game.upgrade >= 10 ? "MAX LEVEL" : "UPGRADE · " + (30 + game.upgrade * 25) + " 🪙";
-    refs.upgrade.disabled = game.upgrade >= 10;
-    refs.upgrade.style.opacity = game.upgrade >= 10 ? ".55" : "1";
+    refs.speedLabel.textContent = "LEVEL " + game.level;
+    const progress = game.jobs % DELIVERIES_PER_LEVEL;
+    refs.levelProgress.textContent = progress + " / " + DELIVERIES_PER_LEVEL + " RIDES";
+    refs.levelFill.style.width = (progress / DELIVERIES_PER_LEVEL * 100) + "%";
     refs.distance.textContent = Math.round(dist(car, game.goal)) + "m";
     const dx = game.goal.x - car.x, dy = game.goal.y - car.y;
     refs.direction.style.transform = "rotate(" + (Math.atan2(dx, -dy) * 180 / Math.PI) + "deg)";
@@ -195,8 +213,11 @@
 
   function play() {
     car.x = 0; car.y = 0; car.angle = 0; car.speed = 0;
-    game.score = 0; game.jobs = 0;
+    game.score = 0; game.jobs = 0; game.level = 1;
+    game.upgrade = saved.upgrade;
     game.lives = 3; game.invincible = 0; game.hits = 0;
+    levelFlashTimer = 0;
+    refs.levelFlash.classList.add("hidden");
     spawnTraffic();
     game.phase = "pickup";
     nextPickup();
@@ -214,18 +235,6 @@
       setMode("playing");
       lastFrame = performance.now();
     }
-  }
-
-  function upgrade() {
-    if (game.mode !== "playing" || game.upgrade >= 10) return;
-    const cost = 30 + game.upgrade * 25;
-    if (game.coins < cost) { showToast("NEED " + cost + " COINS"); beep(220); return; }
-    game.coins -= cost;
-    game.upgrade++;
-    saveProgress();
-    showToast("TAXI LEVEL " + (game.upgrade + 1) + "!");
-    beep(1000);
-    updateHud();
   }
 
   function attachHold(id, key) {
@@ -260,7 +269,6 @@
   $("home").addEventListener("click", () => setMode("menu"));
   $("tryAgain").addEventListener("click", play);
   $("gameOverHome").addEventListener("click", () => setMode("menu"));
-  $("upgrade").addEventListener("click", upgrade);
 
   const keyMap = {
     ArrowLeft: "left", KeyA: "left",
@@ -307,12 +315,13 @@
 
   function spawnTraffic() {
     traffic.length = 0;
-    for (let i = 0; i < TRAFFIC_COUNT; i++) {
+    const vehicles = Math.min(28, TRAFFIC_COUNT + (game.level - 1) * 3);
+    for (let i = 0; i < vehicles; i++) {
       const vehicle = {
         horizontal: i % 2 === 0,
         lane: i % 4 < 2 ? 0 : 1,
         dir: i % 4 === 0 || i % 4 === 3 ? -1 : 1,
-        speed: rand(65, 100),
+        speed: rand(65, 93) + Math.min(28, (game.level - 1) * 6),
         color: trafficColors[i % trafficColors.length],
         x: 0, y: 0
       };
@@ -351,7 +360,7 @@
   // Cones and roadwork barrels are consistent between frames and replays.
   function obstacleAt(ix, iy) {
     const seed = random01(ix, iy, 71);
-    if (seed < .68) return null;
+    if (seed < Math.max(.50, .75 - (game.level - 1) * .027)) return null;
     const vertical = random01(ix, iy, 72) > .5;
     const lane = (random01(ix, iy, 73) > .5 ? 1 : -1) * ROAD_WIDTH * .23;
     const x = vertical ? ix * ROAD_SPACING + lane : (ix + .55) * ROAD_SPACING;
@@ -461,6 +470,10 @@
   function update(dt) {
     if (game.mode !== "playing") return;
     game.invincible = Math.max(0, game.invincible - dt);
+    if (levelFlashTimer > 0) {
+      levelFlashTimer = Math.max(0, levelFlashTimer - dt);
+      if (levelFlashTimer === 0) refs.levelFlash.classList.add("hidden");
+    }
     updateTraffic(dt);
 
     const onRoad = isOnRoad(car.x, car.y);
@@ -512,7 +525,8 @@
     const bottom = car.y + h * .45 + ROAD_SPACING * 1.3;
     const ix0 = Math.floor(left / ROAD_SPACING), ix1 = Math.ceil(right / ROAD_SPACING);
     const iy0 = Math.floor(top / ROAD_SPACING), iy1 = Math.ceil(bottom / ROAD_SPACING);
-    ctx.fillStyle = "#74aa59";
+    const regions = ["#74aa59", "#81b49a", "#a2bf7d", "#8dabbb", "#bea96e"];
+    ctx.fillStyle = regions[(game.level - 1) % regions.length];
     ctx.fillRect(0, 0, w, h);
     ctx.save();
     ctx.translate(ox, oy);

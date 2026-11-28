@@ -24,9 +24,11 @@
     <div id="navigation"><div id="direction">▲</div><span id="distance">0m</span></div>
     <div id="toast" role="status"></div>
     <div id="upgradePanel" class="glass">
-      <span id="speedLabel">TAXI LVL 1</span>
-      <button type="button" id="upgrade">UPGRADE · 30 🪙</button>
+      <span id="speedLabel">LEVEL 1</span>
+      <div id="levelTrack"><div id="levelFill"></div></div>
+      <span id="levelProgress">0 / 3 RIDES</span>
     </div>
+    <div id="levelFlash" class="hidden" aria-live="polite">LEVEL 2!</div>
     <div id="controls">
       <button type="button" class="drive" id="left" aria-label="Steer left">◀</button>
       <button type="button" class="drive brake" id="brake" aria-label="Brake">BRAKE</button>
@@ -38,7 +40,7 @@
       <div class="chicken-logo">🐔</div>
       <div class="eyebrow">THE ENDLESS CHICKEN CAB ADVENTURE</div>
       <h1>CHICKEN<br><span>TAXI</span></h1>
-      <p>Pick up chickens. Beat the clock.<br>Earn coins and upgrade your ride.</p>
+      <p>Pick up chickens. Beat the clock.<br>Every 3 deliveries, level up automatically!</p>
       <button type="button" id="play" class="primary">▶ &nbsp; START DRIVING</button>
       <div class="instructions">◀ ▶ to steer · BRAKE to turn tighter<br>Follow the arrow to your next passenger</div>
       <small>OFFLINE GAME · NO ADS IN THIS PROTOTYPE</small>
