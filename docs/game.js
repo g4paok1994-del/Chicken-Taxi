@@ -10,6 +10,8 @@
     missionSubtitle: $("missionSubtitle"), missionTimer: $("missionTimer"),
     direction: $("direction"), distance: $("distance"), toast: $("toast"),
     speedLabel: $("speedLabel"), levelProgress: $("levelProgress"),
+    powerButton: $("powerButton"), powerName: $("powerName"),
+    powerHelp: $("powerHelp"), powerPanel: $("powerPanel"),
     levelFill: $("levelFill"), levelFlash: $("levelFlash"),
     lives: $("lives"), overScreen: $("gameOverScreen"),
     endScore: $("endScore"), endBest: $("endBest")
@@ -19,6 +21,15 @@
   const ROAD_WIDTH = 108; // Wide enough for two lanes and passing traffic.
   const TRAFFIC_COUNT = 14;
   const DELIVERIES_PER_LEVEL = 3;
+  // One randomly selected power is granted at the start of every level.
+  const POWERS = [
+    {id:"shield", icon:"🛡️", name:"SHIELD", duration:12, detail:"No health lost on impact for 12s"},
+    {id:"turbo", icon:"⚡", name:"TURBO", duration:10, detail:"Race at high speed for 10s"},
+    {id:"freeze", icon:"❄️", name:"TIME FREEZE", duration:12, detail:"Freeze traffic and delivery timer for 12s"},
+    {id:"magnet", icon:"🧲", name:"CHICKEN MAGNET", duration:16, detail:"Pick up & deliver from farther away"},
+    {id:"double", icon:"💰", name:"DOUBLE COINS", duration:30, detail:"Earn twice the coins for 30s"},
+    {id:"heal", icon:"❤️", name:"EXTRA HEART", duration:0, detail:"Restore one missing life instantly"}
+  ];
   const SAVE_KEY = "chickenTaxiAndroidPrototype_v1";
   let w = 375, h = 750, pixelRatio = 1, lastFrame = 0, hudClock = 0, toastTime = 0;
   let soundContext = null;
@@ -40,7 +51,9 @@
     mode: "menu", phase: "pickup", goal: { x: ROAD_SPACING, y: 0 },
     jobs: 0, score: 0, time: 0, totalTime: 0, mission: "PICK UP THE CHICKEN",
     coins: saved.coins, upgrade: saved.upgrade, best: saved.best,
-    lives: 3, invincible: 0, hits: 0, level: 1
+    lives: 3, invincible: 0, hits: 0, level: 1,
+    powerId: "", powerReady: false, powerActive: "", powerTime: 0,
+    previousPower: ""
   };
   const destinations = ["VIP CHICKEN", "EGG EXPRESS", "SEED RUN", "THE GOLDEN HEN", "FEATHER FAST"];
   const traffic = [];
@@ -151,7 +164,8 @@
     game.phase = "pickup";
     game.jobs++;
     const bonus = Math.max(0, Math.ceil(game.time));
-    const reward = 15 + Math.min(20, Math.floor(game.jobs / 3) * 2);
+    const baseReward = 15 + Math.min(20, Math.floor(game.jobs / 3) * 2);
+    const reward = baseReward * (game.powerActive === "double" ? 2 : 1);
     game.score += 100 + bonus * 3;
     game.coins += reward;
     if (game.score > game.best) game.best = game.score;
@@ -169,12 +183,60 @@
     game.level++;
     game.upgrade = Math.min(10, saved.upgrade + game.level - 1);
     spawnTraffic(); // More vehicles + higher vehicle speeds at each level.
-    levelFlashTimer = 2.5;
-    refs.levelFlash.textContent = "LEVEL " + game.level + "!";
+    grantRandomPower();
+    updateHud();
+  }
+
+  function currentPower() {
+    return POWERS.find(power => power.id === game.powerId);
+  }
+
+  function grantRandomPower() {
+    // Do not repeat the previous reward and only offer healing when injured.
+    const choices = POWERS.filter(power =>
+      power.id !== game.previousPower && (power.id !== "heal" || game.lives < 3));
+    const available = choices.length ? choices : POWERS.filter(power => power.id !== "heal");
+    const power = available[Math.floor(Math.random() * available.length)];
+    game.powerId = power.id;
+    game.previousPower = power.id;
+    game.powerReady = true;
+    game.powerActive = "";
+    game.powerTime = 0;
+    levelFlashTimer = 2.8;
+    refs.levelFlash.textContent = "LEVEL " + game.level + "!\n" + power.icon + " " + power.name + " UNLOCKED";
     refs.levelFlash.classList.remove("hidden");
     refs.toast.textContent = "";
     toastTime = 0;
     updateHud();
+  }
+
+  function activatePower() {
+    if (game.mode !== "playing" || !game.powerReady) return;
+    const power = currentPower();
+    if (!power) return;
+    game.powerReady = false;
+    if (power.id === "heal") {
+      game.lives = Math.min(3, game.lives + 1);
+      game.invincible = Math.max(game.invincible, 1.3);
+      showToast("❤️ +1 LIFE RESTORED!", 2.1);
+    } else {
+      game.powerActive = power.id;
+      game.powerTime = power.duration;
+      showToast(power.icon + " " + power.name + " ACTIVATED!", 2.1);
+    }
+    beep(890);
+    if (navigator.vibrate) navigator.vibrate(45);
+    updateHud();
+  }
+
+  function powerTick(dt) {
+    if (!game.powerActive) return;
+    game.powerTime = Math.max(0, game.powerTime - dt);
+    if (game.powerTime <= 0) {
+      game.powerActive = "";
+      game.powerTime = 0;
+      showToast("SUPERPOWER FINISHED", 1.1);
+    }
   }
 
   function failed() {
@@ -194,6 +256,14 @@
     const progress = game.jobs % DELIVERIES_PER_LEVEL;
     refs.levelProgress.textContent = progress + " / " + DELIVERIES_PER_LEVEL + " RIDES";
     refs.levelFill.style.width = (progress / DELIVERIES_PER_LEVEL * 100) + "%";
+    const power = currentPower();
+    refs.powerName.textContent = power ? power.icon + " " + power.name : "🎁 POWER REWARD";
+    refs.powerHelp.textContent = game.powerReady ? "1 use this level · tap to activate" :
+      game.powerActive ? power.detail : "Next random power at next level";
+    refs.powerButton.textContent = game.powerReady ? "ACTIVATE" :
+      game.powerActive ? Math.ceil(game.powerTime) + "s LEFT" : "USED";
+    refs.powerButton.disabled = !game.powerReady;
+    refs.powerPanel.classList.toggle("power-active", Boolean(game.powerActive));
     refs.distance.textContent = Math.round(dist(car, game.goal)) + "m";
     const dx = game.goal.x - car.x, dy = game.goal.y - car.y;
     refs.direction.style.transform = "rotate(" + (Math.atan2(dx, -dy) * 180 / Math.PI) + "deg)";
@@ -218,11 +288,15 @@
     game.lives = 3; game.invincible = 0; game.hits = 0;
     levelFlashTimer = 0;
     refs.levelFlash.classList.add("hidden");
+    game.previousPower = "";
+    game.powerReady = false;
+    game.powerActive = "";
+    game.powerTime = 0;
     spawnTraffic();
     game.phase = "pickup";
     nextPickup();
     setMode("playing");
-    showToast("FOLLOW THE YELLOW CHICKEN!", 2.4);
+    grantRandomPower();
     beep(660);
   }
 
@@ -268,6 +342,7 @@
   $("restart").addEventListener("click", play);
   $("home").addEventListener("click", () => setMode("menu"));
   $("tryAgain").addEventListener("click", play);
+  $("powerButton").addEventListener("click", activatePower);
   $("gameOverHome").addEventListener("click", () => setMode("menu"));
 
   const keyMap = {
@@ -279,6 +354,7 @@
     const k = keyMap[event.code];
     if (k) { event.preventDefault(); input[k] = true; }
     if (event.code === "Escape") { event.preventDefault(); game.mode === "playing" ? pause() : resume(); }
+    if (event.code === "KeyF") { event.preventDefault(); activatePower(); }
     if (event.code === "Enter" && game.mode === "menu") play();
   });
   window.addEventListener("keyup", event => {
@@ -331,6 +407,7 @@
   }
 
   function updateTraffic(dt) {
+    if (game.powerActive === "freeze") return;
     for (const vehicle of traffic) {
       if (vehicle.horizontal) vehicle.x += vehicle.dir * vehicle.speed * dt;
       else vehicle.y += vehicle.dir * vehicle.speed * dt;
@@ -399,7 +476,9 @@
   }
 
   function crash(kind) {
-    if (game.invincible > 0 || game.mode !== "playing") return;
+    if (game.mode !== "playing") return;
+    if (game.powerActive === "shield") return; // Wall remains solid, but no heart is lost.
+    if (game.invincible > 0) return;
     game.lives = Math.max(0, game.lives - 1);
     game.hits++;
     game.score = Math.max(0, game.score - 35);
@@ -470,6 +549,8 @@
   function update(dt) {
     if (game.mode !== "playing") return;
     game.invincible = Math.max(0, game.invincible - dt);
+    // Power timers advance only during gameplay; they pause in menus and while paused.
+    powerTick(dt);
     if (levelFlashTimer > 0) {
       levelFlashTimer = Math.max(0, levelFlashTimer - dt);
       if (levelFlashTimer === 0) refs.levelFlash.classList.add("hidden");
@@ -477,9 +558,10 @@
     updateTraffic(dt);
 
     const onRoad = isOnRoad(car.x, car.y);
-    const maxSpeed = onRoad ? 145 + game.upgrade * 14 : 60 + game.upgrade * 4;
+    const baseMaxSpeed = onRoad ? 145 + game.upgrade * 14 : 60 + game.upgrade * 4;
+    const maxSpeed = baseMaxSpeed * (game.powerActive === "turbo" ? 1.75 : 1);
     const wanted = input.brake ? 28 : maxSpeed;
-    const acceleration = input.brake ? 360 : 150;
+    const acceleration = input.brake ? 360 : game.powerActive === "turbo" ? 290 : 150;
     car.speed += clamp(wanted - car.speed, -acceleration * dt, acceleration * dt);
     const turn = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     car.angle += turn * (input.brake ? 3.8 : 2.35) * dt;
@@ -497,11 +579,11 @@
       if (game.mode === "gameover") return;
     }
 
-    if (dist(car, game.goal) < 43) {
+    if (dist(car, game.goal) < (game.powerActive === "magnet" ? 128 : 43)) {
       if (game.phase === "pickup") pickUp();
       else completed();
     }
-    if (game.phase === "delivery") {
+    if (game.phase === "delivery" && game.powerActive !== "freeze") {
       game.time -= dt;
       if (game.time <= 0) failed();
     }
@@ -606,6 +688,7 @@
     }
     drawMarker(t);
     ctx.restore();
+    if (game.powerActive) drawPowerAura(t);
     if (game.invincible <= 0 || Math.sin(t * 19) > -.15)
       drawTaxi(w / 2, h * .55, car.angle, game.phase === "delivery");
     drawVignette();
@@ -675,6 +758,26 @@
     roundRect(3, -36, 10, 5, 2, "#fff6c8");
     roundRect(-12, 33, 8, 3, 1, "#e66342");
     roundRect(4, 33, 8, 3, 1, "#e66342");
+    ctx.restore();
+  }
+
+  function drawPowerAura(t) {
+    const colors = {shield:"#54caff", turbo:"#ffb54a", freeze:"#a8f3ff",
+      magnet:"#66efb3", double:"#ffe078"};
+    ctx.save();
+    ctx.translate(w / 2, h * .55);
+    const pulse = Math.sin(t * 9) * 3;
+    ctx.strokeStyle = colors[game.powerActive] || "#ffffff";
+    ctx.globalAlpha = .7;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 49 + pulse, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = .25;
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.arc(0, 0, 57 + pulse, 0, Math.PI * 2);
+    ctx.stroke();
     ctx.restore();
   }
 

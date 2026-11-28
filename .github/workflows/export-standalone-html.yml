@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'docs/ChickenTaxi-v1.2-Standalone.html'
+      - 'docs/ChickenTaxi-v1.3-Standalone.html'
       - '.github/workflows/export-standalone-html.yml'
 
 permissions:
@@ -21,14 +21,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -s docs/ChickenTaxi-v1.2-Standalone.html
-          grep -q 'ROAD_WIDTH = 108' docs/ChickenTaxi-v1.2-Standalone.html
-          grep -q 'gameOverScreen' docs/ChickenTaxi-v1.2-Standalone.html
-          cp docs/ChickenTaxi-v1.2-Standalone.html ChickenTaxi-v1.2.html
+          test -s docs/ChickenTaxi-v1.3-Standalone.html
+          grep -q 'ROAD_WIDTH = 108' docs/ChickenTaxi-v1.3-Standalone.html
+          grep -q 'gameOverScreen' docs/ChickenTaxi-v1.3-Standalone.html
+          cp docs/ChickenTaxi-v1.3-Standalone.html ChickenTaxi-v1.3.html
       - name: Upload downloadable HTML
         uses: actions/upload-artifact@v4
         with:
-          name: ChickenTaxi-v1.2-HTML
-          path: ChickenTaxi-v1.2.html
+          name: ChickenTaxi-v1.3-HTML
+          path: ChickenTaxi-v1.3.html
           retention-days: 30
           if-no-files-found: error
