@@ -84,3 +84,16 @@ small { color: #668d9d; letter-spacing: 1px; font-size: 9px; }
   #upgradePanel { bottom: 150px; }
   .drive { min-height: 76px; height: 100px; }
 }
+
+/* Version 1.1: collision health, traffic HUD, game-over screen. */
+#stats .life-box { min-width: 76px; }
+#stats #lives { color: #ff7886; font-size: 20px; letter-spacing: -2px; white-space: nowrap; }
+#gameOverScreen h2 { font-size: clamp(43px, 11vw, 68px); color: #ffcd43; }
+#gameOverScreen p strong { color: white; font-size: 24px; }
+@media (max-width: 370px) {
+  #stats { gap: 5px; padding-left: 10px; padding-right: 8px; }
+  #stats strong { font-size: 20px; }
+  #stats #lives { font-size: 18px; }
+  #stats .life-box { min-width: 66px; }
+  .metric-label { font-size: 9px; }
+}

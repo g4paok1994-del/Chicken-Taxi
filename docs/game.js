@@ -9,11 +9,14 @@
     coins: $("coins"), score: $("score"), missionTitle: $("missionTitle"),
     missionSubtitle: $("missionSubtitle"), missionTimer: $("missionTimer"),
     direction: $("direction"), distance: $("distance"), toast: $("toast"),
-    speedLabel: $("speedLabel"), upgrade: $("upgrade")
+    speedLabel: $("speedLabel"), upgrade: $("upgrade"),
+    lives: $("lives"), overScreen: $("gameOverScreen"),
+    endScore: $("endScore"), endBest: $("endBest")
   };
 
   const ROAD_SPACING = 190;
-  const ROAD_WIDTH = 58;
+  const ROAD_WIDTH = 108; // Wide enough for two lanes and passing traffic.
+  const TRAFFIC_COUNT = 18;
   const SAVE_KEY = "chickenTaxiAndroidPrototype_v1";
   let w = 375, h = 750, pixelRatio = 1, lastFrame = 0, hudClock = 0, toastTime = 0;
   let soundContext = null;
@@ -33,9 +36,12 @@
   const game = {
     mode: "menu", phase: "pickup", goal: { x: ROAD_SPACING, y: 0 },
     jobs: 0, score: 0, time: 0, totalTime: 0, mission: "PICK UP THE CHICKEN",
-    coins: saved.coins, upgrade: saved.upgrade, best: saved.best
+    coins: saved.coins, upgrade: saved.upgrade, best: saved.best,
+    lives: 3, invincible: 0, hits: 0
   };
   const destinations = ["VIP CHICKEN", "EGG EXPRESS", "SEED RUN", "THE GOLDEN HEN", "FEATHER FAST"];
+  const traffic = [];
+  const trafficColors = ["#64c0f4", "#fa6b6b", "#e5e6ee", "#a991ef", "#63d5aa", "#fbbf72"];
   const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   const rand = (min, max) => Math.random() * (max - min) + min;
@@ -130,7 +136,7 @@
     game.phase = "delivery";
     game.goal = randomGoal(2, 3.8);
     game.mission = destinations[Math.floor(rand(0, destinations.length))];
-    game.totalTime = Math.max(26, Math.ceil(dist(car, game.goal) / 76 + 28 - Math.min(game.jobs, 12) * .45));
+    game.totalTime = Math.max(22, Math.ceil(dist(car, game.goal) / 80 + 18 - Math.min(game.jobs, 12) * .25));
     game.time = game.totalTime;
     showToast("🐔 CHICKEN ON BOARD!");
     beep(730);
@@ -160,6 +166,7 @@
 
   function updateHud() {
     refs.coins.textContent = String(game.coins);
+    refs.lives.textContent = "♥".repeat(game.lives) + "♡".repeat(3 - game.lives);
     refs.score.textContent = String(game.score);
     refs.missionTitle.textContent = game.mission;
     refs.missionSubtitle.textContent =
@@ -181,6 +188,7 @@
     refs.hud.classList.toggle("hidden", mode !== "playing");
     refs.menu.classList.toggle("hidden", mode !== "menu");
     refs.pauseMenu.classList.toggle("hidden", mode !== "paused");
+    refs.overScreen.classList.toggle("hidden", mode !== "gameover");
     Object.keys(input).forEach(k => input[k] = false);
     document.querySelectorAll(".drive").forEach(b => b.classList.remove("pressed"));
   }
@@ -188,6 +196,8 @@
   function play() {
     car.x = 0; car.y = 0; car.angle = 0; car.speed = 0;
     game.score = 0; game.jobs = 0;
+    game.lives = 3; game.invincible = 0; game.hits = 0;
+    spawnTraffic();
     game.phase = "pickup";
     nextPickup();
     setMode("playing");
@@ -248,6 +258,8 @@
   $("resume").addEventListener("click", resume);
   $("restart").addEventListener("click", play);
   $("home").addEventListener("click", () => setMode("menu"));
+  $("tryAgain").addEventListener("click", play);
+  $("gameOverHome").addEventListener("click", () => setMode("menu"));
   $("upgrade").addEventListener("click", upgrade);
 
   const keyMap = {
@@ -273,16 +285,204 @@
   };
   window.chickenTaxiPause = pause;
 
+
+  // Traffic follows the horizontal and vertical roads on separate lanes.
+  // Vehicles recycle around the taxi instead of growing without bound.
+  function placeTraffic(vehicle) {
+    const cx = Math.round(car.x / ROAD_SPACING);
+    const cy = Math.round(car.y / ROAD_SPACING);
+    const lane = (vehicle.lane === 0 ? -.24 : .24) * ROAD_WIDTH;
+    if (vehicle.horizontal) {
+      vehicle.x = car.x + rand(-ROAD_SPACING * 3.5, ROAD_SPACING * 3.5);
+      vehicle.y = (cy + Math.floor(rand(-3, 4))) * ROAD_SPACING + lane;
+    } else {
+      vehicle.x = (cx + Math.floor(rand(-3, 4))) * ROAD_SPACING + lane;
+      vehicle.y = car.y + rand(-ROAD_SPACING * 4, ROAD_SPACING * 4);
+    }
+    if (dist(vehicle, car) < 145) {
+      if (vehicle.horizontal) vehicle.x += 260 * vehicle.dir;
+      else vehicle.y += 260 * vehicle.dir;
+    }
+  }
+
+  function spawnTraffic() {
+    traffic.length = 0;
+    for (let i = 0; i < TRAFFIC_COUNT; i++) {
+      const vehicle = {
+        horizontal: i % 2 === 0,
+        lane: i % 4 < 2 ? 0 : 1,
+        dir: i % 4 === 0 || i % 4 === 3 ? -1 : 1,
+        speed: rand(65, 100),
+        color: trafficColors[i % trafficColors.length],
+        x: 0, y: 0
+      };
+      placeTraffic(vehicle);
+      traffic.push(vehicle);
+    }
+  }
+
+  function updateTraffic(dt) {
+    for (const vehicle of traffic) {
+      if (vehicle.horizontal) vehicle.x += vehicle.dir * vehicle.speed * dt;
+      else vehicle.y += vehicle.dir * vehicle.speed * dt;
+      if (dist(vehicle, car) > ROAD_SPACING * 4.7) placeTraffic(vehicle);
+    }
+  }
+
+  // Every city block has a physical building footprint.
+  // Building rectangle values are identical to those used by drawWorld().
+  function insideBuilding(x, y, radius = 13) {
+    const gx = Math.floor(x / ROAD_SPACING);
+    const gy = Math.floor(y / ROAD_SPACING);
+    const block = ROAD_SPACING - ROAD_WIDTH - 10;
+    const size = block - 14;
+    for (let ix = gx - 1; ix <= gx + 1; ix++) {
+      for (let iy = gy - 1; iy <= gy + 1; iy++) {
+        const bx = ix * ROAD_SPACING + ROAD_WIDTH / 2 + 12;
+        const by = iy * ROAD_SPACING + ROAD_WIDTH / 2 + 12;
+        const dx = x - clamp(x, bx, bx + size);
+        const dy = y - clamp(y, by, by + size);
+        if (dx * dx + dy * dy < radius * radius) return true;
+      }
+    }
+    return false;
+  }
+
+  // Cones and roadwork barrels are consistent between frames and replays.
+  function obstacleAt(ix, iy) {
+    const seed = random01(ix, iy, 71);
+    if (seed < .68) return null;
+    const vertical = random01(ix, iy, 72) > .5;
+    const lane = (random01(ix, iy, 73) > .5 ? 1 : -1) * ROAD_WIDTH * .23;
+    const x = vertical ? ix * ROAD_SPACING + lane : (ix + .55) * ROAD_SPACING;
+    const y = vertical ? (iy + .55) * ROAD_SPACING : iy * ROAD_SPACING + lane;
+    // Never place a roadwork obstacle directly on the first starting area.
+    if (Math.hypot(x, y) < 145) return null;
+    const type = seed > .91 ? "barrier" : seed > .79 ? "barrel" : "cone";
+    return { x, y, type, radius: type === "barrier" ? 22 : 16 };
+  }
+
+  function hitObstacle(x, y, radius) {
+    const gx = Math.floor(x / ROAD_SPACING), gy = Math.floor(y / ROAD_SPACING);
+    for (let ix = gx - 1; ix <= gx + 1; ix++) {
+      for (let iy = gy - 1; iy <= gy + 1; iy++) {
+        const ob = obstacleAt(ix, iy);
+        if (ob && Math.hypot(x - ob.x, y - ob.y) < radius + ob.radius)
+          return ob.type.toUpperCase();
+      }
+    }
+    return "";
+  }
+
+  function getCollision() {
+    // Three hit circles approximate the taxi's elongated shape.
+    for (const offset of [-20, 0, 20]) {
+      const x = car.x + Math.sin(car.angle) * offset;
+      const y = car.y - Math.cos(car.angle) * offset;
+      if (insideBuilding(x, y, 13)) return "BUILDING";
+      const obstacle = hitObstacle(x, y, 12);
+      if (obstacle) return obstacle;
+      for (const vehicle of traffic) {
+        if (Math.hypot(x - vehicle.x, y - vehicle.y) < 27) return "TRAFFIC";
+      }
+    }
+    return "";
+  }
+
+  function crash(kind) {
+    if (game.invincible > 0 || game.mode !== "playing") return;
+    game.lives = Math.max(0, game.lives - 1);
+    game.hits++;
+    game.score = Math.max(0, game.score - 35);
+    game.invincible = 1.65;
+    beep(195);
+    if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
+    showToast("💥 " + kind + " HIT! -1 ♥", 1.5);
+    if (game.lives <= 0) {
+      if (game.score > game.best) game.best = game.score;
+      saveProgress();
+      refs.endScore.textContent = String(game.score);
+      refs.endBest.textContent = String(game.best);
+      setMode("gameover");
+    }
+    updateHud();
+  }
+
+  function drawObstacle(ob) {
+    ctx.save();
+    ctx.translate(ob.x, ob.y);
+    if (ob.type === "cone") {
+      ctx.fillStyle = "#f5f4eb";
+      ctx.beginPath(); ctx.ellipse(0, 5, 15, 8, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#f18b35";
+      ctx.beginPath(); ctx.moveTo(0, -19); ctx.lineTo(-11, 8); ctx.lineTo(11, 8); ctx.closePath(); ctx.fill();
+      roundRect(-8, -1, 16, 4, 1, "#fff8df");
+    } else if (ob.type === "barrel") {
+      roundRect(-14, -15, 28, 30, 7, "#c45727");
+      roundRect(-14, -7, 28, 6, 2, "#ffe097");
+      roundRect(-14, 6, 28, 6, 2, "#ffe097");
+    } else {
+      roundRect(-25, -11, 50, 22, 3, "#e7e2d2");
+      for (let i = -2; i <= 1; i++) {
+        ctx.save(); ctx.translate(i * 11 + 5, 0); ctx.rotate(-.5);
+        roundRect(-4, -10, 8, 20, 1, "#ef7836");
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawTrafficCar(vehicle) {
+    const angle = vehicle.horizontal
+      ? vehicle.dir * Math.PI / 2
+      : vehicle.dir > 0 ? Math.PI : 0;
+    ctx.save();
+    ctx.translate(vehicle.x, vehicle.y);
+    ctx.rotate(angle);
+    roundRect(-17, -31, 34, 62, 7, "#17243066");
+    roundRect(-17, -25, 6, 15, 2, "#1c2630");
+    roundRect(11, -25, 6, 15, 2, "#1c2630");
+    roundRect(-17, 13, 6, 15, 2, "#1c2630");
+    roundRect(11, 13, 6, 15, 2, "#1c2630");
+    roundRect(-14, -31, 28, 61, 7, vehicle.color);
+    roundRect(-11, -20, 22, 17, 3, "#579bba");
+    roundRect(-11, 17, 22, 9, 3, "#355d76");
+    roundRect(-11, -33, 8, 3, 1, "#fff1bc");
+    roundRect(3, -33, 8, 3, 1, "#fff1bc");
+    ctx.restore();
+  }
+
+  function isOnRoad(x, y) {
+    const distanceX = Math.abs(x - Math.round(x / ROAD_SPACING) * ROAD_SPACING);
+    const distanceY = Math.abs(y - Math.round(y / ROAD_SPACING) * ROAD_SPACING);
+    return distanceX < ROAD_WIDTH / 2 || distanceY < ROAD_WIDTH / 2;
+  }
+
   function update(dt) {
     if (game.mode !== "playing") return;
-    const maxSpeed = 140 + game.upgrade * 15;
-    const wanted = input.brake ? 35 : maxSpeed;
-    const acceleration = input.brake ? 360 : 120;
+    game.invincible = Math.max(0, game.invincible - dt);
+    updateTraffic(dt);
+
+    const onRoad = isOnRoad(car.x, car.y);
+    const maxSpeed = onRoad ? 145 + game.upgrade * 14 : 60 + game.upgrade * 4;
+    const wanted = input.brake ? 28 : maxSpeed;
+    const acceleration = input.brake ? 360 : 150;
     car.speed += clamp(wanted - car.speed, -acceleration * dt, acceleration * dt);
-    let turn = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-    car.angle += turn * (input.brake ? 3.9 : 2.35) * dt;
+    const turn = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    car.angle += turn * (input.brake ? 3.8 : 2.35) * dt;
+
+    const oldX = car.x, oldY = car.y;
     car.x += Math.sin(car.angle) * car.speed * dt;
     car.y -= Math.cos(car.angle) * car.speed * dt;
+    const collision = getCollision();
+    if (collision) {
+      // Solid collision: taxis cannot drive through buildings or objects.
+      car.x = oldX;
+      car.y = oldY;
+      car.speed = Math.min(0, car.speed * -.2);
+      crash(collision);
+      if (game.mode === "gameover") return;
+    }
 
     if (dist(car, game.goal) < 43) {
       if (game.phase === "pickup") pickUp();
@@ -326,8 +526,8 @@
         const seed = random01(ix, iy);
         roundRect(px, py, bw, bw, 12, seed > .65 ? "#80b967" : "#8fc078");
         roundRect(px + 8, py + 8, bw - 16, bw - 16, 9, "#6fa759");
-        const bx = px + 22, by = py + 20;
-        const bW = bw - 43, bH = bw - 46;
+        const bx = px + 7, by = py + 7;
+        const bW = bw - 14, bH = bw - 14;
         const building = seed > .50 ? "#f5d3a0" : seed > .22 ? "#c9d5d3" : "#edb6ab";
         roundRect(bx + 4, by + 7, bW, bH, 5, "#356441a8");
         roundRect(bx, by, bW, bH, 5, building);
@@ -379,10 +579,26 @@
       }
     }
 
+    // Street obstacles and moving vehicles sit on top of the road surface.
+    for (let ix = ix0; ix <= ix1; ix++) {
+      for (let iy = iy0; iy <= iy1; iy++) {
+        const obstacle = obstacleAt(ix, iy);
+        if (obstacle) drawObstacle(obstacle);
+      }
+    }
+    for (const vehicle of traffic) {
+      if (vehicle.x > left - 60 && vehicle.x < right + 60 &&
+          vehicle.y > top - 60 && vehicle.y < bottom + 60) drawTrafficCar(vehicle);
+    }
     drawMarker(t);
     ctx.restore();
-    drawTaxi(w / 2, h * .55, car.angle, game.phase === "delivery");
+    if (game.invincible <= 0 || Math.sin(t * 19) > -.15)
+      drawTaxi(w / 2, h * .55, car.angle, game.phase === "delivery");
     drawVignette();
+    if (game.mode === "playing" && game.invincible > 0) {
+      ctx.fillStyle = "rgba(255,40,50," + (0.04 + 0.10 * Math.max(0, Math.sin(t * 14))) + ")";
+      ctx.fillRect(0, 0, w, h);
+    }
   }
 
   function drawMarker(t) {

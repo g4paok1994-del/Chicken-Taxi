@@ -13,6 +13,7 @@
     <div id="stats" class="glass">
       <div><span class="metric-label">COINS</span><strong id="coins">0</strong></div>
       <div><span class="metric-label">SCORE</span><strong id="score">0</strong></div>
+      <div class="life-box"><span class="metric-label">LIVES</span><strong id="lives">♥♥♥</strong></div>
       <button type="button" id="pause" aria-label="Pause game">Ⅱ</button>
     </div>
     <div id="mission" class="glass">
@@ -49,6 +50,14 @@
       <button type="button" id="resume" class="primary">▶ &nbsp; RESUME</button>
       <button type="button" id="restart" class="secondary">RESTART RUN</button>
       <button type="button" id="home" class="secondary">MAIN MENU</button>
+    </div>
+    <div id="gameOverScreen" class="menu-card hidden">
+      <div class="chicken-logo">💥</div>
+      <div class="eyebrow">NO HEARTS REMAINING</div>
+      <h2>GAME OVER</h2>
+      <p>Score: <strong id="endScore">0</strong><br>Best: <strong id="endBest">0</strong><br>Watch the buildings and traffic!</p>
+      <button type="button" id="tryAgain" class="primary">↻ &nbsp; TRY AGAIN</button>
+      <button type="button" id="gameOverHome" class="secondary">MAIN MENU</button>
     </div>
   </div>
   <script src="./game.js"></script>
